@@ -1,0 +1,128 @@
+{
+  "entities": {
+    "User": {
+      "title": "User Profile",
+      "description": "User profile with Riot account connection and ban status.",
+      "type": "object",
+      "properties": {
+        "summonerName": { "type": "string" },
+        "tier": { "type": "string" },
+        "is_banned": { "type": "boolean", "description": "True if the user is banned from writing" },
+        "ban_expires_at": { "type": "number", "description": "Timestamp when the ban expires (milliseconds)" },
+        "strike_count": { "type": "number", "description": "Number of blinded posts/comments" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["summonerName", "tier", "is_banned", "strike_count"]
+    },
+    "Post": {
+      "title": "Community Post",
+      "description": "A post in the community board.",
+      "type": "object",
+      "properties": {
+        "authorUid": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorTier": { "type": "string" },
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "type": { "type": "string", "enum": ["free", "duo"] },
+        "urgent": { "type": "boolean" },
+        "report_count": { "type": "number" },
+        "blinded": { "type": "boolean" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["authorUid", "authorName", "authorTier", "title", "content", "type", "report_count", "blinded", "createdAt"]
+    },
+    "Comment": {
+      "title": "Comment",
+      "description": "A comment on a post.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string" },
+        "authorUid": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorTier": { "type": "string" },
+        "content": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "report_count": { "type": "number" },
+        "blinded": { "type": "boolean" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["postId", "authorUid", "authorName", "authorTier", "content", "report_count", "blinded", "createdAt"]
+    },
+    "Reply": {
+      "title": "Reply",
+      "description": "A reply to a comment.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string" },
+        "commentId": { "type": "string" },
+        "authorUid": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorTier": { "type": "string" },
+        "content": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "report_count": { "type": "number" },
+        "blinded": { "type": "boolean" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["postId", "commentId", "authorUid", "authorName", "authorTier", "content", "report_count", "blinded", "createdAt"]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "A record of a user reporting a post, comment, or reply.",
+      "type": "object",
+      "properties": {
+        "targetId": { "type": "string", "description": "ID of the post, comment, or reply" },
+        "reporterUid": { "type": "string" },
+        "reason": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["targetId", "reporterUid", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "A notification for a user.",
+      "type": "object",
+      "properties": {
+        "recipientUid": { "type": "string" },
+        "type": { "type": "string", "enum": ["comment", "reply", "game_start"] },
+        "content": { "type": "string" },
+        "referenceId": { "type": "string", "description": "ID of the related post or summoner name" },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["recipientUid", "type", "content", "referenceId", "isRead", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User profiles"
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Notifications for users"
+    },
+    "/posts/{postId}": {
+      "schema": { "$ref": "#/entities/Post" },
+      "description": "Community posts"
+    },
+    "/posts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/Comment" },
+      "description": "Comments on a post"
+    },
+    "/posts/{postId}/comments/{commentId}/replies/{replyId}": {
+      "schema": { "$ref": "#/entities/Reply" },
+      "description": "Replies to a comment"
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/Report" },
+      "description": "Reports indicating a user reported a piece of content"
+    }
+  }
+}

@@ -1,0 +1,184 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    match /{document=**} { 
+      allow read, write: if false; 
+    }
+
+    function isSignedIn() { 
+      return request.auth != null; 
+    }
+
+    function incoming() { 
+      return request.resource.data; 
+    }
+
+    function existing() { 
+      return resource.data; 
+    }
+
+    function isValidId(id) { 
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); 
+    }
+
+    // 1. Users Collection
+    function isValidUser(data) {
+      return data.keys().hasAll(['summonerName', 'tier', 'is_banned', 'strike_count', 'createdAt']) &&
+        data.summonerName is string && data.summonerName.size() <= 100 &&
+        data.tier is string && data.tier.size() <= 50 &&
+        data.is_banned is bool &&
+        data.strike_count is number && data.strike_count >= 0 &&
+        data.createdAt is number;
+    }
+
+    match /users/{userId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && request.auth.uid == userId && isValidUser(incoming()) && incoming().keys().size() == 5;
+      
+      // The user can update their own summonerName/tier.
+      // Another user can update someone else's strike_count and is_banned if they are reporting a post.
+      allow update: if isSignedIn() && (
+        (request.auth.uid == userId && incoming().diff(existing()).affectedKeys().hasOnly(['summonerName', 'tier']))
+        || 
+        (incoming().diff(existing()).affectedKeys().hasOnly(['strike_count', 'is_banned', 'ban_expires_at']) &&
+         incoming().strike_count == existing().strike_count + 1 &&
+         (incoming().strike_count >= 3 ? incoming().is_banned == true : incoming().is_banned == existing().is_banned))
+      );
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['recipientUid', 'type', 'content', 'referenceId', 'isRead', 'createdAt']) &&
+        data.recipientUid is string && data.recipientUid.size() <= 128 &&
+        data.type is string && data.type.size() <= 20 &&
+        data.content is string && data.content.size() <= 200 &&
+        data.referenceId is string && data.referenceId.size() <= 128 &&
+        data.isRead is bool &&
+        data.createdAt is number;
+    }
+
+    match /notifications/{notificationId} {
+      allow read: if isSignedIn() && resource.data.recipientUid == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(notificationId) && isValidNotification(incoming());
+      allow update: if isSignedIn() && resource.data.recipientUid == request.auth.uid && 
+        incoming().diff(existing()).affectedKeys().hasOnly(['isRead']) &&
+        incoming().isRead == true;
+      allow delete: if false;
+    }
+
+    function isNotBanned() {
+      // Look up user document to ensure not banned. If no doc, treat as not banned.
+      let userDoc = get(/databases/$(database)/documents/users/$(request.auth.uid));
+      return userDoc == null || userDoc.data.is_banned == false;
+    }
+
+    // 2. Posts Collection
+    function isValidPost(data) {
+      return data.keys().hasAll(['authorUid', 'authorName', 'authorTier', 'title', 'content', 'type', 'report_count', 'blinded', 'created_at', 'view_count']) &&
+        data.authorUid is string &&
+        data.authorName is string && data.authorName.size() <= 100 &&
+        data.authorTier is string && data.authorTier.size() <= 50 &&
+        data.title is string && data.title.size() <= 200 &&
+        data.content is string && data.content.size() <= 5000 &&
+        data.type is string && (data.type == 'free' || data.type == 'duo') &&
+        data.report_count is number &&
+        data.blinded is bool &&
+        data.created_at is number &&
+        data.view_count is number;
+    }
+
+    match /posts/{postId} {
+      allow get: if true;
+      allow list: if true; // Allow listing posts
+      allow create: if isNotBanned() && isValidId(postId) && isValidPost(incoming()) && incoming().report_count == 0 && incoming().blinded == false && incoming().view_count == 0;
+      
+      allow update: if isValidId(postId) && (
+        // Author can update content, image, urgent
+        (request.auth.uid == existing().authorUid && incoming().diff(existing()).affectedKeys().hasOnly(['content', 'imageUrl', 'urgent', 'title', 'updatedAt']) && existing().blinded == false)
+        ||
+        // Reporter can increment report_count and set blinded
+        (incoming().diff(existing()).affectedKeys().hasOnly(['report_count', 'blinded']) &&
+         incoming().report_count == existing().report_count + 1 &&
+         (incoming().report_count >= 3 ? incoming().blinded == true : incoming().blinded == existing().blinded))
+        ||
+        // Anyone can increment view_count
+        (incoming().diff(existing()).affectedKeys().hasOnly(['view_count']) &&
+         incoming().view_count > existing().view_count)
+      );
+
+      allow delete: if isSignedIn() && isValidId(postId) && request.auth.uid == existing().authorUid;
+    }
+
+    // 3. Comments Collection
+    function isValidComment(data) {
+       return data.keys().hasAll(['postId', 'authorUid', 'authorName', 'authorTier', 'content', 'report_count', 'blinded', 'createdAt']) &&
+       data.postId is string &&
+       data.authorUid is string &&
+       data.authorName is string && data.authorName.size() <= 100 &&
+       data.authorTier is string && data.authorTier.size() <= 50 &&
+       data.content is string && data.content.size() <= 2000 &&
+       data.report_count is number &&
+       data.blinded is bool &&
+       data.createdAt is number;
+    }
+
+    match /comments/{commentId} {
+      allow get: if true;
+      allow list: if true;
+      allow create: if isNotBanned() && isValidId(commentId) && isValidComment(incoming()) && incoming().report_count == 0 && incoming().blinded == false;
+      
+      allow update: if isValidId(commentId) && (
+        (incoming().diff(existing()).affectedKeys().hasOnly(['content', 'imageUrl', 'updatedAt']) && existing().blinded == false)
+        ||
+        (incoming().diff(existing()).affectedKeys().hasOnly(['report_count', 'blinded']) &&
+         incoming().report_count == existing().report_count + 1 &&
+         (incoming().report_count >= 3 ? incoming().blinded == true : incoming().blinded == existing().blinded))
+      );
+
+      allow delete: if isSignedIn() && isValidId(commentId) && request.auth.uid == existing().authorUid;
+    }
+
+    // 4. Replies Collection
+    function isValidReply(data) {
+       return data.keys().hasAll(['postId', 'commentId', 'authorUid', 'authorName', 'authorTier', 'content', 'report_count', 'blinded', 'createdAt']) &&
+       data.postId is string && data.commentId is string &&
+       data.authorUid is string &&
+       data.authorName is string && data.authorName.size() <= 100 &&
+       data.authorTier is string && data.authorTier.size() <= 50 &&
+       data.content is string && data.content.size() <= 2000 &&
+       data.report_count is number &&
+       data.blinded is bool &&
+       data.createdAt is number;
+    }
+
+    match /replies/{replyId} {
+       allow get: if true;
+       allow list: if true;
+       allow create: if isNotBanned() && isValidId(replyId) && isValidReply(incoming()) && incoming().report_count == 0 && incoming().blinded == false;
+       
+       allow update: if isValidId(replyId) && (
+         (incoming().diff(existing()).affectedKeys().hasOnly(['content', 'imageUrl', 'updatedAt']) && existing().blinded == false)
+         ||
+         (incoming().diff(existing()).affectedKeys().hasOnly(['report_count', 'blinded']) &&
+          incoming().report_count == existing().report_count + 1 &&
+          (incoming().report_count >= 3 ? incoming().blinded == true : incoming().blinded == existing().blinded))
+       );
+
+       allow delete: if isSignedIn() && isValidId(replyId) && request.auth.uid == existing().authorUid;
+    }
+
+    // 5. Reports Collection
+    function isValidReport(data) {
+      return data.keys().hasAll(['targetId', 'reporterUid', 'createdAt']) &&
+        data.targetId is string && data.targetId.size() <= 128 &&
+        data.reporterUid is string && data.reporterUid == request.auth.uid &&
+        data.createdAt is number;
+    }
+
+    match /reports/{reportId} {
+      allow read: if isSignedIn() && existing().reporterUid == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(reportId) && isValidReport(incoming());
+    }
+  }
+}
