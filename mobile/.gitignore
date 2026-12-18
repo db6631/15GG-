@@ -1,0 +1,9 @@
+api/data/
+api/.env
+app/build/
+app/.dart_tool/
+app/android/
+app/.flutter-plugins*
+app/pubspec.lock
+*.jks
+*.keystore
