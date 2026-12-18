@@ -29,7 +29,7 @@ jobs:
         working-directory: mobile/app
         env:
           # 저장소 Settings > Variables 에 API_BASE 를 넣으면 실제 서버에 붙는다. 비우면 체험용(샘플 데이터).
-          API_BASE: ${{ vars.API_BASE }}
+          API_BASE: ${{ vars.API_BASE || 'https://api15gg.naemombom.kr' }}
         run: bash build.sh
       - uses: actions/upload-artifact@v4
         with:
